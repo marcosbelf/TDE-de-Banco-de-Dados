@@ -106,3 +106,74 @@ BEGIN
     INSERT INTO vendas (id_cliente, id_produto, quantidade, valor_total)
     VALUES (p_id_cliente, p_id_produto, p_qtd, p_total_final);
 END //
+
+-- 4. GATILHOS (TRIGGERS)
+CREATE TRIGGER trg_verifica_estoque
+BEFORE INSERT ON vendas
+FOR EACH ROW
+BEGIN
+    DECLARE v_estoque_atual INT;
+
+    SELECT estoque INTO v_estoque_atual
+    FROM produtos
+    WHERE id_produto = NEW.id_produto;
+
+    IF v_estoque_atual < NEW.quantidade THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Erro: estoque insuficiente para realizar a venda.';
+    END IF;
+END //
+
+CREATE TRIGGER trg_baixa_estoque
+AFTER INSERT ON vendas
+FOR EACH ROW
+BEGIN
+    UPDATE produtos
+    SET estoque = estoque - NEW.quantidade
+    WHERE id_produto = NEW.id_produto;
+END //
+
+CREATE TRIGGER trg_auditoria_preco
+AFTER UPDATE ON produtos
+FOR EACH ROW
+BEGIN
+    IF OLD.preco <> NEW.preco THEN
+        INSERT INTO log_alteracao_preco (id_produto, preco_antigo, preco_novo)
+        VALUES (NEW.id_produto, OLD.preco, NEW.preco);
+    END IF;
+END //
+
+DELIMITER ;
+
+-- 5. TRANSAÇÕES (ACID, SAVEPOINT E ROLLBACK)
+START TRANSACTION;
+    CALL sp_registrar_venda(1, 1, 2, @total1);
+    SAVEPOINT primeira_venda;
+
+    CALL sp_registrar_venda(2, 4, 1, @total_errado);
+    ROLLBACK TO SAVEPOINT primeira_venda;
+
+    CALL sp_registrar_venda(2, 2, 2, @total2);
+COMMIT;
+
+-- 6. CONSULTAS AVANÇADAS E OTIMIZAÇÃO
+CREATE INDEX idx_produto_categoria ON produtos(categoria);
+
+SELECT 
+    c.nome AS cliente,
+    COUNT(v.id_venda) AS qtd_compras,
+    SUM(v.valor_total) AS total_gasto
+FROM clientes c
+INNER JOIN vendas v ON c.id_cliente = v.id_cliente
+GROUP BY c.id_cliente, c.nome
+HAVING SUM(v.valor_total) > 200.00
+ORDER BY total_gasto DESC;
+
+SELECT c.nome, c.email
+FROM clientes c
+LEFT OUTER JOIN vendas v ON c.id_cliente = v.id_cliente
+WHERE v.id_venda IS NULL;
+
+EXPLAIN SELECT * FROM produtos WHERE categoria = 'Periféricos';
+ANALYZE TABLE vendas;
+OPTIMIZE TABLE vendas;
