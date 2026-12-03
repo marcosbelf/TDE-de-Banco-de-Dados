@@ -1,3 +1,5 @@
+--SQL
+
 DROP DATABASE IF EXISTS loja_perifericos;
 CREATE DATABASE loja_perifericos;
 USE loja_perifericos;
